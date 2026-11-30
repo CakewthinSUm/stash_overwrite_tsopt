@@ -257,20 +257,20 @@ proxy-groups: #!replace
       - DIRECT
 
 rules: #!replace
-  # 0. 国内 IP 优先直连：域名解析结果为国内 IP 时，先于应用分流规则命中
+  # 0. APNs（按 Stash 官方 FAQ：推送走代理）
+  #    必须优先于 GEOIP,CN,DIRECT，否则国内解析结果会抢先命中 DIRECT
+  - RULE-SET,rp-APNs,苹果推送
+  - DST-PORT,5223,苹果推送
+  # 1. 国内 IP 优先直连：域名解析结果为国内 IP 时，先于应用分流规则命中
   #    避免米哈游等国内平台被 GEOSITE,category-games 误分流到「游戏平台」
   - GEOIP,CN,DIRECT
-  # 1. Tailscale：Tailnet 域名及 IPv4/IPv6 地址走专用选择组
+  # 2. Tailscale：Tailnet 域名及 IPv4/IPv6 地址走专用选择组
   #    （Stash iOS 3.6+ 自动接管 MagicDNS 与 100.64/10，以下规则用于低版本兼容和兜底）
   - DOMAIN-SUFFIX,ts.net,Tailscale访问
   - IP-CIDR,100.64.0.0/10,Tailscale访问,no-resolve
   - IP-CIDR6,fd7a:115c:a1e0::/48,Tailscale访问,no-resolve
   # 内网/局域网地址直连，避免由 MATCH 规则代理
   - GEOIP,LAN,DIRECT,no-resolve
-  # 2. APNs（按 Stash 官方 FAQ：推送走代理）
-  # 域名与 Apple 官方 IP 段使用 dler-io 上游规则集，避免手动维护 IP 列表
-  - RULE-SET,rp-APNs,苹果推送
-  - DST-PORT,5223,苹果推送
   # 3. 直连：自建/UU
   - DOMAIN-SUFFIX,mytunnel.org,DIRECT
   - DOMAIN-SUFFIX,uu.163.com,DIRECT
