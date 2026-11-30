@@ -14,28 +14,28 @@ proxies:
   - name: Tailscale
     type: tailscale
     hostname: iphone-stash
-    # 延迟测试：直连 Sunshine 主机的 HTTP 端口(47989)，Stash 代理列表里就能看到真实延迟
-    # 直连一般 20-40ms；若显示 100ms+ 基本就是走了 DERP 中继
+    # 延迟测试：直连 Sunshine 主机 HTTP 端口（47989），用于观察实际链路延迟。
+    # 直连通常为 20-40ms；超过 100ms 多表示经由 DERP 中继。
     benchmark-url: http://100.124.98.100:47989
     benchmark-timeout: 5
-    # direct-peer-udp 只在配置了 dialer-proxy 时才生效；本配置不设 dialer-proxy，
-    # 让 Tailscale 直接用本地网络打洞。以后若给这个节点加 dialer-proxy，记得同时打开它。
+    # direct-peer-udp 仅在配置 dialer-proxy 时生效；当前未设置 dialer-proxy，
+    # 以便 Tailscale 使用本地网络直连。若后续添加 dialer-proxy，需同步启用此选项。
     # direct-peer-udp: true
 
 rule-providers: #!replace
-  # 苹果 USER-AGENT / IP 补充（上游活跃维护）
+  # 苹果 USER-AGENT / IP 补充（上游持续维护）
   rp-Apple:
     behavior: classical
     format: text
     url: https://raw.githubusercontent.com/LingJingMaster/Shadowrocket-Rules/refs/heads/main/Apple.list
     interval: 86400
-  # APNs 推送：dler-io 活跃维护的上游规则集，跟随 Apple 官方 IP 段更新
+  # APNs 推送：dler-io 维护的上游规则集，随 Apple 官方 IP 段更新
   rp-APNs:
     behavior: classical
     format: yaml
     url: https://raw.githubusercontent.com/dler-io/Rules/main/Clash/Provider/Apple%20Push.yaml
     interval: 86400
-  # Steam 下载 CDN 直连（上游活跃维护），必须优先于 steam 规则
+  # Steam 下载 CDN 直连（上游持续维护），须优先于 steam 规则
   rp-SteamCDN:
     behavior: classical
     format: text
@@ -80,7 +80,7 @@ proxy-groups: #!replace
     type: smart
     include-all: true
     filter: '(?i)🇰🇷|Korea|韩国|\bKR'
-  # 兜住没被上面地区组匹配到的节点；顺带排除 Tailscale 节点和机场的 info 假节点
+  # 收录未被地区组匹配的节点，并排除 Tailscale 节点与机场信息节点
   - name: 其他地区
     icon: https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Global.png
     type: smart
@@ -258,11 +258,11 @@ proxy-groups: #!replace
 
 rules: #!replace
   # 1. Tailscale：Tailnet 域名及 IPv4/IPv6 地址走专用选择组
-  #    （Stash iOS 3.6+ 会自动接管 MagicDNS 与 100.64/10，这几条是低版本/兜底用）
+  #    （Stash iOS 3.6+ 自动接管 MagicDNS 与 100.64/10，以下规则用于低版本兼容和兜底）
   - DOMAIN-SUFFIX,ts.net,Tailscale访问
   - IP-CIDR,100.64.0.0/10,Tailscale访问,no-resolve
   - IP-CIDR6,fd7a:115c:a1e0::/48,Tailscale访问,no-resolve
-  # 内网/局域网地址直连，避免落到 MATCH 走代理
+  # 内网/局域网地址直连，避免由 MATCH 规则代理
   - GEOIP,LAN,DIRECT,no-resolve
   # 2. APNs（按 Stash 官方 FAQ：推送走代理）
   # 域名与 Apple 官方 IP 段使用 dler-io 上游规则集，避免手动维护 IP 列表
@@ -274,7 +274,7 @@ rules: #!replace
   - DOMAIN-SUFFIX,netease.com,DIRECT
   - DST-PORT,3478,DIRECT
   # 4. 应用分流规则集（精选）
-  # 应用分流：全部改用 Stash 内置 GEOSITE（随内核更新，不依赖第三方 URL）
+  # 应用分流统一使用 Stash 内置 GEOSITE（随内核更新，不依赖第三方 URL）
   - GEOSITE,telegram,即时通讯
   - GEOSITE,twitter,社交媒体
   - GEOSITE,facebook,社交媒体
@@ -287,7 +287,7 @@ rules: #!replace
   - GEOSITE,youtube,YouTube
   - GEOSITE,apple-tvplus,AppleTV+
   - GEOSITE,paypal,PayPal
-  # Apple.list 含 USER-AGENT / IP 段（GEOSITE 无法覆盖），APNs 域名已在前面优先命中
+  # Apple.list 补充 USER-AGENT / IP 段（GEOSITE 无法覆盖），APNs 域名已在前序规则命中
   - RULE-SET,rp-Apple,苹果服务
   - GEOSITE,apple,苹果服务
   - GEOSITE,microsoft,微软服务
@@ -301,17 +301,17 @@ rules: #!replace
   - GEOSITE,spotify,Spotify
   - GEOSITE,bahamut,Bahamut
   - GEOSITE,category-speedtest,测速工具
-  # 游戏下载 CDN / Tracker 直连：避免大流量下载走代理
+  # 游戏下载 CDN / Tracker 直连，避免大流量下载经过代理
   - GEOSITE,category-game-platforms-download,DIRECT
   - GEOSITE,category-public-tracker,DIRECT
-  # Steam 下载 CDN 直连：必须优先于 Steam/游戏平台规则，避免下载流量走代理
+  # Steam 下载 CDN 直连：须优先于 Steam/游戏平台规则，避免下载流量经过代理
   - RULE-SET,rp-SteamCDN,DIRECT
-  # 补齐小火箭分组逻辑：Steam / 游戏平台 / 国外媒体 分别由 GEOSITE 分流
+  # 对齐 Shadowrocket 分组逻辑：Steam / 游戏平台 / 国外媒体分别由 GEOSITE 分流
   - GEOSITE,steam,Steam
   - GEOSITE,category-games,游戏平台
   - GEOSITE,category-entertainment,国外媒体
   - GEOSITE,category-ecommerce,国外电商
 
-  # 兜底：国内直连，其余走漏网之鱼
+  # 兜底规则：国内直连，其余交由漏网之鱼组
   - GEOIP,CN,DIRECT
   - MATCH,漏网之鱼
