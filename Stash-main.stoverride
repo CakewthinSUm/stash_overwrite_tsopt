@@ -257,6 +257,9 @@ proxy-groups: #!replace
       - DIRECT
 
 rules: #!replace
+  # 0. 国内 IP 优先直连：域名解析结果为国内 IP 时，先于应用分流规则命中
+  #    避免米哈游等国内平台被 GEOSITE,category-games 误分流到「游戏平台」
+  - GEOIP,CN,DIRECT
   # 1. Tailscale：Tailnet 域名及 IPv4/IPv6 地址走专用选择组
   #    （Stash iOS 3.6+ 自动接管 MagicDNS 与 100.64/10，以下规则用于低版本兼容和兜底）
   - DOMAIN-SUFFIX,ts.net,Tailscale访问
@@ -312,6 +315,5 @@ rules: #!replace
   - GEOSITE,category-entertainment,国外媒体
   - GEOSITE,category-ecommerce,国外电商
 
-  # 兜底规则：国内直连，其余交由漏网之鱼组
-  - GEOIP,CN,DIRECT
+  # 兜底规则：其余交由漏网之鱼组
   - MATCH,漏网之鱼
