@@ -1,0 +1,94 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate overwrite config
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install PyYAML
+        run: python -m pip install --disable-pip-version-check PyYAML==6.0.2
+
+      - name: Validate YAML structure and references
+        run: python .github/scripts/validate_stoverride.py Stash-main.stoverride
+
+      - name: Verify README reference
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import sys
+
+          readme = Path("README.md").read_text(encoding="utf-8")
+          expected = "https://raw.githubusercontent.com/CakewthinSUm/stash_overwrite_tsopt/main/Stash-main.stoverride"
+          if expected not in readme:
+              print(f"README.md is missing the expected subscription URL: {expected}", file=sys.stderr)
+              raise SystemExit(1)
+          print("OK: README subscription URL matches the repository")
+          PY
+
+  check-upstreams:
+    name: Check upstream rule providers
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install PyYAML
+        run: python -m pip install --disable-pip-version-check PyYAML==6.0.2
+
+      - name: Check rule provider URLs
+        run: |
+          python - <<'PY'
+          import sys
+          import urllib.request
+          from pathlib import Path
+
+          import yaml
+
+          config = yaml.safe_load(Path("Stash-main.stoverride").read_text(encoding="utf-8"))
+          failures = []
+          for name, provider in config["rule-providers"].items():
+              url = provider["url"]
+              try:
+                  request = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "stash-config-ci/1.0"})
+                  with urllib.request.urlopen(request, timeout=15) as response:
+                      status = response.status
+                      if status >= 400:
+                          failures.append(f"{name}: HTTP {status} ({url})")
+                      else:
+                          print(f"OK: {name}: HTTP {status}")
+              except Exception as exc:  # upstream availability is advisory
+                  failures.append(f"{name}: {exc} ({url})")
+          if failures:
+              print("WARNING: upstream rule providers need attention:", file=sys.stderr)
+              for failure in failures:
+                  print(f"  - {failure}", file=sys.stderr)
+          PY
