@@ -17,6 +17,7 @@ log-level: info
 dns: #!replace
   # 分域 DNS：国内域名直连国内加密 DoH/DoT，海外及未归类域名经 DNS出口 代理出站
   # 全部使用 IP 端点，不使用明文 bootstrap 解析 DoH/DoT 域名
+  # MagicDNS 由 Stash 3.6+ 自动路由接管（本配置要求 5.1+），不在 nameserver-policy 指定 100.100.100.100
   # 默认上游（海外及未归类）：Cloudflare DoH，经 rules 中的 DNS出口 组代理
   nameserver:
     - https://1.1.1.1/dns-query
@@ -54,7 +55,7 @@ dns: #!replace
     - '*.local'
     - '*.localdomain'
     - '*.home.arpa'
-    # Tailscale / MagicDNS
+    # Tailscale / MagicDNS：返回真实 100.x 地址，解析由 Stash 自动路由接管
     - '+.ts.net'
     # 时间同步 / STUN：geosite 覆盖已知域名，通配符兜底小众域名
     - 'geosite:category-ntp'
@@ -124,6 +125,11 @@ proxies:
   - name: Tailscale
     type: tailscale
     hostname: iphone-stash
+    # MagicDNS：Stash 3.6+ 会自动把当前 Tailnet 的 MagicDNS 后缀与 Peer 地址
+    # 路由到该节点，无需在 dns.nameserver-policy 指定 100.100.100.100
+    # （100.100.100.100 只适用于系统另装官方 Tailscale 客户端的 DNS 场景）。
+    # 显式声明依赖自动路由，避免这一依赖只由默认值决定；关闭会破坏 MagicDNS 解析。
+    auto-route-disabled: false
     # 延迟测试：直连 Sunshine 主机 HTTP 端口（47989），用于观察实际链路延迟。
     # 直连通常为 20-40ms；超过 100ms 多表示经由 DERP 中继。
     benchmark-url: http://100.124.98.100:47989
