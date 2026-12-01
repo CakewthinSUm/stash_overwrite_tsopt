@@ -3,16 +3,33 @@
 #  基础配置：机场 Clash 订阅（提供节点池）
 #  36 个策略组；应用分流使用 GEOSITE（v2fly domain-list-community），仅 Apple.list、APNs 与 Steam CDN 为远程规则集
 #  DNS：国内域名走阿里/DNSPod 加密 DoH+DoT 直连，海外域名走 Cloudflare DoH 经代理出口，fake-ip，不使用明文引导 DNS，并拦截非局域网的 53/853
+#  STUN：覆写参数「STUN 直连开关」可随时切换（开=全量直连，关=仅主机联机域名直连，其余按原分流）
 #  Stash 5.1 beta+（smart 组为 5.1 新增，5.0 及以下会加载失败）
 # ============================================================
 name: Stash 分流覆写 · Tailscale 优化版
 icon: https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Qure.png
 desc: |-
   36 组分流，地区组 smart 智能选路（需 Stash 5.1 beta+）。
+  STUN 直连开关（覆写参数）：开=全部 STUN 直连，关=仅主机联机域名直连、其余按原分流。
   内置 Tailscale 直连访问，应用分流使用 GEOSITE，Steam CDN 直连。
   DNS 分域：国内域名直连阿里/DNSPod 加密 DoH+DoT，海外域名走 Cloudflare DoH 经代理出口，fake-ip 模式；拦截公网 53/853。
 
 log-level: info
+
+# 覆写参数：在 Stash「覆写详情 → 参数」中调整；只影响下面 rules 中的 STUN 规则
+# arguments / arguments-version 只用于生成表单，不会进入最终配置
+arguments-version: 1
+arguments:
+  stun_rule:
+    type: select
+    title: STUN 直连开关
+    description: 开=category-stun 全部域名与 3478 端口直连，浏览器 WebRTC 会暴露真实公网 IP；关=不特殊处理，STUN 完全按原分流
+    default: 'OR,((DST-PORT,3478),(GEOSITE,category-stun)),DIRECT'
+    options:
+      - value: 'OR,((DST-PORT,3478),(GEOSITE,category-stun)),DIRECT'
+        label: 开（全部 STUN 直连）
+      - value: 'DOMAIN,stun-switch-off.invalid,DIRECT'
+        label: 关（不特殊处理，按原分流）
 
 dns: #!replace
   # 分域 DNS：国内域名直连国内加密 DoH/DoT，海外及未归类域名经 DNS出口 代理出站
@@ -407,11 +424,26 @@ rules: #!replace
   # 2. 直连：自建/UU/NTP/STUN
   - DOMAIN-SUFFIX,mytunnel.org,DIRECT
   - DOMAIN-SUFFIX,uu.163.com,DIRECT
+  - DOMAIN-SUFFIX,uuyc.163.com,DIRECT
   - DOMAIN-SUFFIX,netease.com,DIRECT
-  - DST-PORT,3478,DIRECT
+  # 主机联机固定直连：无论 STUN 开关开还是关，这些具体域名都走 DIRECT
+  # （对应 fake-ip-filter 中的主机联机条目，不含浏览器使用的公共 STUN）
+  - DOMAIN-SUFFIX,wargaming.net,DIRECT
+  - DOMAIN-SUFFIX,wotgame.cn,DIRECT
+  - DOMAIN-SUFFIX,wggames.cn,DIRECT
+  - DOMAIN-SUFFIX,wowsgame.cn,DIRECT
+  - DOMAIN-SUFFIX,srv.nintendo.net,DIRECT
+  - DOMAIN-SUFFIX,stun.playstation.net,DIRECT
+  - DOMAIN-SUFFIX,xboxlive.com,DIRECT
+  - DOMAIN-SUFFIX,ipv6.microsoft.com,DIRECT
+  - DOMAIN-KEYWORD,xbox,DIRECT
+  - DOMAIN-KEYWORD,teredo,DIRECT
+  # STUN 直连开关（覆写参数 stun_rule，整条规则替换）：
+  #   开 = OR 规则：category-stun 全部域名与 3478 端口直连，兼容性最好，浏览器 WebRTC 会暴露真实 IP
+  #   关 = 永不匹配的占位规则：STUN 不特殊处理，完全按原分流（若想只让主机联机域名直连，上面已固定直连）
+  - '${args.stun_rule}'
   - DST-PORT,123,DIRECT
   - GEOSITE,category-ntp,DIRECT
-  - GEOSITE,category-stun,DIRECT
   # 3. 国内域名直连：放在应用分流之前，避免国内服务被分到国外组
   - GEOSITE,cn,DIRECT
   # 4. 应用分流规则集（精选）
