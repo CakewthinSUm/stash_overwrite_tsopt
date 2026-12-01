@@ -398,8 +398,6 @@ rules: #!replace
   - GEOSITE,category-public-tracker,DIRECT
   # Steam 下载 CDN 直连：须优先于 Steam/游戏平台规则，避免下载流量经过代理
   - RULE-SET,rp-SteamCDN,DIRECT
-  # 国内游戏平台直连：须优先于 category-games，避免米哈游等被分到「游戏平台」
-  - GEOSITE,category-games-cn,DIRECT
   # 对齐 Shadowrocket 分组逻辑：Steam / 游戏平台 / 国外媒体分别由 GEOSITE 分流
   - GEOSITE,steam,Steam
   - GEOSITE,category-games,游戏平台

@@ -25,7 +25,7 @@ https://raw.githubusercontent.com/CakewthinSUm/stash_overwrite_tsopt/main/Stash-
 - **加密 DNS**：`dns` 段整段接管，阿里与 DNSPod 的 DoH + DoT（IP 端点，证书含 IP SAN）并发查询；不配置明文 `default-nameserver`，只有局域网域名通过 `system` 解析。fake-ip 网段与机场订阅一致为 `198.18.0.0/15`，Tailscale、STUN、时间同步、国内音乐/直播、网易 UU、主机联机等域名返回真实 IP。注意：路由规则只决定走向，不会改变返回给应用的虚拟 IP；需要真实 IP 的域名由 `fake-ip-filter` 控制。
 - **应用分流**：主体使用 GEOSITE（v2fly domain-list-community，首次使用时从 GitHub 加载），覆盖 Telegram、Twitter/Facebook/Instagram、GitHub、OpenAI/Claude/Gemini（合并到 `AI服务`，默认新加坡）、YouTube、Netflix、Disney+、HBO、PrimeVideo、Apple TV+、Spotify、Bahamut（默认台湾）、PayPal、Microsoft、Google、TikTok、Steam、Emby、游戏平台、测速工具、国外媒体、国外电商等。
 - **Steam / 游戏下载直连**：Steam 下载 CDN（`Steam_CDN.list`）优先于 `GEOSITE,steam` 命中，避免国区下载走代理；另有游戏平台下载 CDN / Tracker 直连。
-- **国内域名优先直连**：`GEOSITE,cn,DIRECT` 放在应用分流之前，国内域名按域名命中直连规则，匹配阶段不依赖 DNS 解析；`GEOSITE,category-games-cn,DIRECT` 先于 `category-games`，避免米哈游等国内游戏平台被分到「游戏平台」。`GEOIP,CN,DIRECT` 放在规则末尾（`MATCH` 之前）作为 IP 兜底，只对前面未命中的连接做解析。
+- **国内域名优先直连**：`GEOSITE,cn,DIRECT` 放在应用分流之前，国内域名按域名命中直连规则，匹配阶段不依赖 DNS 解析；`geolocation-cn` 通过 `category-entertainment-cn` 间接包含 `category-games-cn`，米哈游等国内游戏也会先直连。`GEOIP,CN,DIRECT` 放在规则末尾（`MATCH` 之前）作为 IP 兜底，只对前面未命中的连接做解析。
 - **Apple / APNs**：`Apple.list` 提供 GEOSITE 无法覆盖的 USER-AGENT 和 IP 段规则，走 `苹果服务` 组（默认 DIRECT）；APNs 域名与 Apple 官方推送 IP 段使用 dler-io 上游规则集，另有 TCP 5223 端口兜底，走 `苹果推送` 组。
 - **统一策略组模板**：20 个应用组共用一份成员列表（YAML 锚点），统一为 `手动选择 → 香港 → 美国 → 新加坡 → 日本 → 台湾 → 自动选择 → DIRECT`；AI服务和Bahamut因特殊默认单独定义。
 
