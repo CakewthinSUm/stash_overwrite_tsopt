@@ -22,7 +22,7 @@ https://raw.githubusercontent.com/CakewthinSUm/stash_overwrite_tsopt/main/Stash-
 
 - **Tailscale 直连**：Tailnet 域名（`ts.net`）、IPv4（`100.64.0.0/10`）和 IPv6（`fd7a:115c:a1e0::/48`）走专用的 `Tailscale访问` 组；节点配置了 `benchmark-url`，可在代理列表中观察直连延迟（约 20–40 ms）与 DERP 中继（100 ms+）。策略组图标使用 Tailscale 官方 logo。
 - **地区智能选路**：香港、台湾、新加坡、日本、美国、韩国六个 `smart` 组按真实流量自动选节点，另有 `其他地区` 兜底；`自动选择` 采用反向筛选，自动纳入所有正常地区节点。
-- **加密 DNS**：`dns` 段整段接管，阿里与 DNSPod 的 DoH + DoT（IP 端点，证书含 IP SAN）并发查询；不配置明文 `default-nameserver`，只有局域网域名通过 `system` 解析。fake-ip 网段与机场订阅一致为 `198.18.0.0/15`，Tailscale、STUN、时间同步、国内音乐/直播、网易 UU、主机联机等域名返回真实 IP。注意：路由规则只决定走向，不会改变返回给应用的虚拟 IP；需要真实 IP 的域名由 `fake-ip-filter` 控制。时间同步/STUN 同时有直连规则（`DST-PORT,123`、`GEOSITE,category-ntp`、`GEOSITE,category-stun`），避免只拿到真实 IP 却仍被代理。
+- **分域加密 DNS**：`dns` 段整段接管。国内域名（`geosite:cn`）走阿里与 DNSPod 的 DoH + DoT（IP 端点，证书含 IP SAN）直连解析，保证拿到大陆 CDN IP、`GEOIP,CN` 正常直连；海外及未归类域名走 Cloudflare DoH（`1.1.1.1` / `1.0.0.1`），并开启 `follow-rule: true`，由 rules 顶部规则经 `DNS出口` 组从代理节点出站，查询不落到真实 IP。机场节点域名由 `proxy-server-nameserver` 直连国内上游解析；不配置明文 `default-nameserver`，只有局域网域名通过 `system` 解析。fake-ip 网段与机场订阅一致为 `198.18.0.0/15`，Tailscale、STUN、时间同步、国内音乐/直播、网易 UU、主机联机等域名返回真实 IP。注意：路由规则只决定走向，不会改变返回给应用的虚拟 IP；需要真实 IP 的域名由 `fake-ip-filter` 控制。时间同步/STUN 同时有直连规则（`DST-PORT,123`、`GEOSITE,category-ntp`、`GEOSITE,category-stun`），避免只拿到真实 IP 却仍被代理。另在 rules 中拦截非局域网的 53/853，阻止 App 自带的明文 DNS / DoT 绕过 Stash；DNS 服务器 IP 的直连/出口规则按 `DST-PORT 443/853` 限定端口，避免 53 明文 DNS 借这些 IP 绕过拦截。`fake-ip-filter` 中需要真实 IP 的海外域名（NTP/STUN、Apple 更新、微软检测等）在 `nameserver-policy` 中单独指回国内 DNS，避免解析依赖代理。
 - **应用分流**：主体使用 GEOSITE（v2fly domain-list-community，首次使用时从 GitHub 加载），覆盖 Telegram、Twitter/Facebook/Instagram、GitHub、OpenAI/Claude/Gemini（合并到 `AI服务`，默认新加坡）、YouTube、Netflix、Disney+、HBO、PrimeVideo、Apple TV+、Spotify、Bahamut（默认台湾）、PayPal、Microsoft、Google、TikTok、Steam、Emby、游戏平台、测速工具、国外媒体、国外电商等。
 - **Steam / 游戏下载直连**：Steam 下载 CDN（`Steam_CDN.list`）优先于 `GEOSITE,steam` 命中，避免国区下载走代理；另有游戏平台下载 CDN / Tracker 直连。
 - **国内域名优先直连**：`GEOSITE,cn,DIRECT` 放在应用分流之前，国内域名按域名命中直连规则，匹配阶段不依赖 DNS 解析；`geolocation-cn` 通过 `category-entertainment-cn` 间接包含 `category-games-cn`，米哈游等国内游戏也会先直连。`GEOIP,CN,DIRECT` 放在规则末尾（`MATCH` 之前）作为 IP 兜底，只对前面未命中的连接做解析。
@@ -46,21 +46,26 @@ https://raw.githubusercontent.com/CakewthinSUm/stash_overwrite_tsopt/main/Stash-
 | APNs 推送域名与 IP 段 | [dler-io/Rules](https://github.com/dler-io/Rules) `Apple Push.yaml` | `main`，每日刷新 |
 | Steam CDN 直连 | [Aethersailor/Custom_OpenClash_Rules](https://github.com/Aethersailor/Custom_OpenClash_Rules) `Steam_CDN.list` | `main`，每日刷新 |
 
-DNS 上游：阿里公共 DNS（`223.5.5.5`）与 DNSPod（`1.12.12.12`），均使用 DoH/DoT 加密查询，不配置明文 `default-nameserver`。
+DNS 上游：国内域名用阿里公共 DNS（`223.5.5.5`）与 DNSPod（`1.12.12.12`）的 DoH/DoT；海外域名用 Cloudflare DoH（`1.1.1.1` / `1.0.0.1`），经 `DNS出口` 组代理出站。全部为 IP 端点，不配置明文 `default-nameserver`。
 
 ## 导入后检查清单
 
-1. 策略组中能看到 35 个组，`自动选择` 和六个地区组有节点成员。
+1. 策略组中能看到 36 个组，`自动选择` 和六个地区组有节点成员。
 2. Tailscale 节点状态正常，延迟约 20–40 ms；若显示 100 ms+，多半走了 DERP 中继。
 3. 在 Stash「连接」页访问 Youtube / GitHub / Claude / Steam，确认命中的规则和策略组符合预期。
 4. APNs 推送到达正常；如需排查，可在「连接」页查看 `苹果推送` 组的命中情况。
-5. 国内站点解析正常；如需确认 DNS 上游，可在 Stash 的 DNS 设置或日志中查看是否使用阿里/DNSPod 的加密查询。
+5. 国内站点解析正常、海外站点可访问；可在 Stash「连接」页确认海外 DNS 查询命中 `DNS出口` 组、国内查询直连。
 
 ## 已知限制
 
 - `DST-PORT,3478,DIRECT`、`DST-PORT,123,DIRECT` 与 `DST-PORT,5223,苹果推送` 是全局端口规则，可能影响同端口的其他连接。
 - APNs 推送依赖上游 dler-io 规则集，其 `apple.com.edgekey.net` 等 Akamai 域名规则仍可能误伤少量非推送流量。
-- DNS 上游使用阿里/DNSPod 的 IP 端点；若上游调整 IP 或停止 IP 接入，需要同步更新 `nameserver`。
+- DNS 上游使用阿里/DNSPod（国内）与 Cloudflare（海外）的 IP 端点；若上游调整 IP 或停止 IP 接入，需要同步更新 `nameserver` 及 rules 顶部的 DNS 出口/直连规则。
+- 分域 DNS 的取舍：`geosite:cn` 未收录、但实际部署在国内的域名会走海外 DNS，可能拿到海外 IP 而被代理；需要时可把这些域名加入 `nameserver-policy` 的国内项。
+- `fake-ip-filter` 中需要真实 IP 的海外域名（NTP/STUN、Apple 更新、微软连通性检测、Joox、Wargaming 等）已在 `nameserver-policy` 指回国内 DNS，避免解析依赖代理；未列出的长尾域名仍走代理 DoH。
+- 海外 DNS 依赖 `DNS出口` 组所选节点，节点不可用时海外域名解析失败；该组不含 DIRECT，无法选到直连。
+- rules 会 `REJECT` 非局域网的 53/853：硬编码 DNS 的 App、UU 加速器、自带 DoT 的拦截类 App 可能异常；DoH（443）不受影响，仍可绕过。
+- 该拦截依赖 `GEOIP,LAN` 判定内网，且必须排在 DNS 直连/出口规则与 Tailscale、LAN 规则之后，否则会误伤国内 DoT 与 Tailnet DNS。
 - `dns` 使用 `#!replace`，基础订阅自带的 DNS 自定义（如内部域名 `nameserver-policy`、自定义 `fake-ip-filter`、`fallback`）会被丢弃；需要时在本文件补回。
 - `GEOSITE,cn,DIRECT` 优先于应用组：`.cn` 或 CN CDN 域名即使对应应用组设为代理，也会先直连。
 - 基础订阅顶层 `ipv6: false` 仍然生效，Tailscale IPv6 规则当前不会命中；如需启用 Tailscale IPv6，需另外调整顶层 `ipv6`。

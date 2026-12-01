@@ -15,10 +15,30 @@ except ImportError:
 
 TERMINALS = {"DIRECT", "REJECT"}
 RULE_OPTIONS = {"no-resolve", "resolve"}
+LOGICAL_RULE_TYPES = {"AND", "OR", "NOT"}
 EXPECTED_REPLACED_SECTIONS = {"rule-providers", "proxy-groups", "rules"}
 GROUP_TYPES = {"select", "url-test", "fallback", "load-balance", "ssid", "smart"}
 PROVIDER_BEHAVIORS = {"classical", "domain"}
 PROVIDER_FORMATS = {"text", "yaml", "mrs"}
+
+
+def split_top_level(rule: str) -> list[str]:
+    """Split a rule on commas that are not nested inside parentheses."""
+    parts: list[str] = []
+    current: list[str] = []
+    depth = 0
+    for char in rule:
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+        elif char == "," and depth == 0:
+            parts.append("".join(current).strip())
+            current = []
+            continue
+        current.append(char)
+    parts.append("".join(current).strip())
+    return parts
 
 
 def parse_rules(config: dict) -> list[list[str]]:
@@ -26,15 +46,20 @@ def parse_rules(config: dict) -> list[list[str]]:
     for index, raw in enumerate(config["rules"], start=1):
         if not isinstance(raw, str):
             raise ValueError(f"rules[{index}] must be a string")
-        parts = [part.strip() for part in raw.split(",")]
-        options = [part for part in parts[3:] if part in RULE_OPTIONS]
-        if len(options) != len(parts[3:]):
-            raise ValueError(f"rules[{index}] has unknown options: {raw!r}")
+        parts = split_top_level(raw)
         if parts[0].upper() == "MATCH":
             if len(parts) < 2:
                 raise ValueError(f"rules[{index}] has no MATCH target")
             rules.append([*parts[:2]])
             continue
+        if parts[0].upper() in LOGICAL_RULE_TYPES:
+            if len(parts) != 3 or not parts[1].startswith("(") or not parts[1].endswith(")"):
+                raise ValueError(f"rules[{index}] has malformed logical rule: {raw!r}")
+            rules.append([parts[0], parts[1], parts[2]])
+            continue
+        options = [part for part in parts[3:] if part in RULE_OPTIONS]
+        if len(options) != len(parts[3:]):
+            raise ValueError(f"rules[{index}] has unknown options: {raw!r}")
         if len(parts) < 3:
             raise ValueError(f"rules[{index}] is too short: {raw!r}")
         rules.append([*parts[:3], *options])
