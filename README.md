@@ -22,7 +22,7 @@ https://raw.githubusercontent.com/CakewthinSUm/stash_overwrite_tsopt/main/Stash-
 
 - **Tailscale 直连**：Tailnet 域名（`ts.net`）、IPv4（`100.64.0.0/10`）和 IPv6（`fd7a:115c:a1e0::/48`）走专用的 `Tailscale访问` 组；节点配置了 `benchmark-url`，可在代理列表中观察直连延迟（约 20–40 ms）与 DERP 中继（100 ms+）。策略组图标使用 Tailscale 官方 logo。MagicDNS 由 Stash 3.6+ 自动路由接管（本配置要求 5.1+）：MagicDNS 后缀与 Peer 地址会在规则之前直接交给 Tailscale 节点，节点上已显式写入 `auto-route-disabled: false`，因此不在 `nameserver-policy` 中指定 `100.100.100.100`；该地址只适用于系统另装官方 Tailscale 客户端、由外部客户端接管系统 DNS 的场景。
 - **地区智能选路**：香港、台湾、新加坡、日本、美国、韩国六个 `smart` 组按真实流量自动选节点，另有 `其他地区` 兜底；`自动选择` 采用反向筛选，自动纳入所有正常地区节点。
-- **分域加密 DNS**：`dns` 段整段接管。国内域名（`geosite:cn`）走阿里与 DNSPod 的 DoH + DoT（IP 端点，证书含 IP SAN）直连解析，保证拿到大陆 CDN IP、`GEOIP,CN` 正常直连；海外及未归类域名走 Cloudflare DoH（`1.1.1.1` / `1.0.0.1`），并开启 `follow-rule: true`，由 rules 顶部规则经 `DNS出口` 组从代理节点出站，查询不落到真实 IP。机场节点域名由 `proxy-server-nameserver` 直连国内上游解析；不配置明文 `default-nameserver`，只有局域网域名通过 `system` 解析。fake-ip 网段与机场订阅一致为 `198.18.0.0/15`，Tailscale、STUN、时间同步、国内音乐/直播、网易 UU、主机联机等域名返回真实 IP。注意：路由规则只决定走向，不会改变返回给应用的虚拟 IP；需要真实 IP 的域名由 `fake-ip-filter` 控制。时间同步/STUN 同时有直连规则（`DST-PORT,123`、`GEOSITE,category-ntp`），避免只拿到真实 IP 却仍被代理；STUN 的走向由覆写参数「STUN 直连开关」控制（见下一条）。另在 rules 中拦截非局域网的 53/853，阻止 App 自带的明文 DNS / DoT 绕过 Stash；DNS 服务器 IP 的直连/出口规则按 `DST-PORT 443/853` 限定端口，避免 53 明文 DNS 借这些 IP 绕过拦截。`fake-ip-filter` 中需要真实 IP 的海外域名（NTP/STUN、Apple 更新、微软检测等）在 `nameserver-policy` 中单独指回国内 DNS，避免解析依赖代理。
+- **分域加密 DNS**：`dns` 段整段接管。国内域名（`geosite:cn`）走阿里与 DNSPod 的 DoH + DoT（IP 端点，证书含 IP SAN）直连解析，保证拿到大陆 CDN IP、`GEOIP,CN` 正常直连；海外及未归类域名走 Cloudflare DoH（`1.1.1.1` / `1.0.0.1`），并开启 `follow-rule: true`，由 rules 顶部规则经 `DNS出口` 组从代理节点出站，查询不落到真实 IP。机场节点域名由 `proxy-server-nameserver` 直连国内上游解析；不配置明文 `default-nameserver`，只有显式枚举的局域网后缀（`*.lan` / `*.local` / `*.localdomain` / `*.home.arpa`）通过 `system` 解析。fake-ip 网段与机场订阅一致为 `198.18.0.0/15`，Tailscale、STUN、时间同步、国内音乐/直播、网易 UU、主机联机等域名返回真实 IP。注意：路由规则只决定走向，不会改变返回给应用的虚拟 IP；需要真实 IP 的域名由 `fake-ip-filter` 控制。时间同步/STUN 同时有直连规则（`DST-PORT,123`、`GEOSITE,category-ntp`），避免只拿到真实 IP 却仍被代理；STUN 的走向由覆写参数「STUN 直连开关」控制（见下一条）。另在 rules 中拦截非局域网的 53/853，阻止 App 自带的明文 DNS / DoT 绕过 Stash；DNS 服务器 IP 的直连/出口规则按 `DST-PORT 443/853` 限定端口，避免 53 明文 DNS 借这些 IP 绕过拦截。`fake-ip-filter` 中需要真实 IP 的海外域名（NTP/STUN、Apple 更新、微软检测等）在 `nameserver-policy` 中单独指回国内 DNS，避免解析依赖代理；微软连通性检测域名（`msftconnecttest.com` / `msftncsi.com`）另有直连规则，避免被 `微软服务` 组默认代理。
 - **STUN 直连开关（覆写参数）**：在 Stash 的「覆写详情 → 参数」中调整，默认「开」。开时 `GEOSITE,category-stun` 全部域名与 `DST-PORT,3478` 直连，兼容性最好，但浏览器 WebRTC 会通过公共 STUN 暴露真实公网 IP；关时仅 Nintendo / PSN / Xbox / UU / Wargaming 等具体主机联机域名直连，其余 STUN 不做特殊处理、完全按原分流（该位置替换为一条永不匹配的占位规则），不需要额外策略组；节点不支持 UDP 时相关功能可能失败。
 - **应用分流**：主体使用 GEOSITE（v2fly domain-list-community，首次使用时从 GitHub 加载），覆盖 Telegram、Twitter/Facebook/Instagram、GitHub、OpenAI/Claude/Gemini（合并到 `AI服务`，默认新加坡）、YouTube、Netflix、Disney+、HBO、PrimeVideo、Apple TV+、Spotify、Bahamut（默认台湾）、PayPal、Microsoft、Google、TikTok、Steam、Emby、游戏平台、测速工具、国外媒体、国外电商等。
 - **Steam / 游戏下载直连**：Steam 下载 CDN（`Steam_CDN.list`）优先于 `GEOSITE,steam` 命中，避免国区下载走代理；另有游戏平台下载 CDN / Tracker 直连。
@@ -58,7 +58,7 @@ DNS 上游：国内域名用阿里公共 DNS（`223.5.5.5`）与 DNSPod（`1.12.
 ## 导入后检查清单
 
 1. 策略组中能看到 36 个组，`自动选择` 和六个地区组有节点成员。
-2. Tailscale 节点状态正常，延迟约 20–40 ms；若显示 100 ms+，多半走了 DERP 中继。用 `hostname.tailnet.ts.net` 访问一台 Tailnet 设备，并在「连接」页确认 `ts.net` 查询没有落入 `DNS出口`（落入则说明 MagicDNS 自动路由未生效）。
+2. Tailscale 节点状态正常，延迟约 20–40 ms；若显示 100 ms+，多半走了 DERP 中继。用 `hostname.tailnet.ts.net` 访问一台 Tailnet 设备，并在「连接」页确认 `ts.net` 查询没有落入 `DNS出口` 或 `system`（落入则说明 MagicDNS 自动路由未生效）。
 3. 在 Stash「连接」页访问 Youtube / GitHub / Claude / Steam，确认命中的规则和策略组符合预期。
 4. APNs 推送到达正常；如需排查，可在「连接」页查看 `苹果推送` 组的命中情况。
 5. 国内站点解析正常、海外站点可访问；可在 Stash「连接」页确认海外 DNS 查询命中 `DNS出口` 组、国内查询直连。
@@ -72,13 +72,13 @@ DNS 上游：国内域名用阿里公共 DNS（`223.5.5.5`）与 DNSPod（`1.12.
 - DNS 上游使用阿里/DNSPod（国内）与 Cloudflare（海外）的 IP 端点；若上游调整 IP 或停止 IP 接入，需要同步更新 `nameserver` 及 rules 顶部的 DNS 出口/直连规则。
 - 分域 DNS 的取舍：`geosite:cn` 未收录、但实际部署在国内的域名会走海外 DNS，可能拿到海外 IP 而被代理；需要时可把这些域名加入 `nameserver-policy` 的国内项。配置没有 fallback 或二次校验，每个域名只走一条 DNS 策略，这类误判不会自动纠正。
 - 国内域名会交给阿里与 DNSPod 解析，这两家能看到查询内容；这是用国内加密上游换取大陆 CDN IP 的取舍。
-- `fake-ip-filter` 中需要真实 IP 的海外域名（NTP/STUN、Apple 更新、微软连通性检测、Joox、Wargaming 等）已在 `nameserver-policy` 指回国内 DNS，避免解析依赖代理；未列出的长尾域名仍走代理 DoH。
-- 海外 DNS 依赖 `DNS出口` 组所选节点，节点不可用时海外域名解析失败；该组默认不含 DIRECT，但若选了其中的「手动选择」，需保证 `手动选择` 组本身也没有选到 DIRECT，否则 DNS 会直连泄漏。
+- `fake-ip-filter` 中需要真实 IP 的海外域名（NTP/STUN、Apple 更新、微软连通性检测、Joox、Wargaming 等）已在 `nameserver-policy` 指回国内 DNS，避免解析依赖代理；但通配兜底（如 `stun.*.*`、`time.*.com`）和未列出的长尾域名仍走默认代理 DoH。
+- 海外 DNS 依赖 `DNS出口` 组所选节点，节点不可用时海外域名解析失败；该组成员只包含机场节点组，已移除可到达 DIRECT 的「手动选择」，从结构上避免 DNS 直连泄漏（若所有成员组都为空，Stash 会退化为 DIRECT，此时需检查机场节点）。
 - rules 会 `REJECT` 非局域网的 53/853：硬编码 DNS 的 App、UU 加速器、自带 DoT 的拦截类 App 可能异常；App 自带的 DoH（443）不受影响，仍可绕过。不拦截 443 是因为会误伤正常 HTTPS，这个缺口无法在不影响可用性的前提下关闭。
 - 该拦截依赖 `GEOIP,LAN` 判定内网，且必须排在 DNS 直连/出口规则与 Tailscale、LAN 规则之后，否则会误伤国内 DoT 与 Tailnet DNS。
 - `dns` 使用 `#!replace`，基础订阅自带的 DNS 自定义（如内部域名 `nameserver-policy`、自定义 `fake-ip-filter`、`fallback`）会被丢弃；需要时在本文件补回。
 - `GEOSITE,cn,DIRECT` 优先于应用组：`.cn` 或 CN CDN 域名即使对应应用组设为代理，也会先直连。
 - 基础订阅顶层 `ipv6: false` 仍然生效，Tailscale IPv6 规则当前不会命中；如需启用 Tailscale IPv6，需另外调整顶层 `ipv6`。
-- 局域网域名通过 `system` 解析，这是配置中唯一保留的明文 DNS 路径，仅用于本地名字；在不可信 Wi-Fi 下可能被同一网络观察或伪造。
-- Stash iOS 3.6+ 默认对 Tailnet 域名和 100.64/10 自动路由，优先级高于配置文件规则；`Tailscale访问` 组选 DIRECT 在低版本才完全生效。MagicDNS 不需要也不应再添加 `nameserver-policy: '+.ts.net': 100.100.100.100`：该写法针对系统另装官方 Tailscale 客户端的 Clash/mihomo 场景，在内置 Tailscale 节点下可能反而让 `ts.net` 解析失败。若在「连接」页看到 `ts.net` 查询落入 `DNS出口`，说明自动路由没有生效，应先检查 Stash 版本和 Tailscale 节点状态。
+- 显式枚举的局域网后缀（`*.lan` / `*.local` / `*.localdomain` / `*.home.arpa`）通过 `system` 解析，这是配置中唯一保留的明文 DNS 路径；在不可信 Wi-Fi 下可能被同一网络观察或伪造。如需解析其他内网后缀（如 `*.internal`、`*.corp`），需自行在 `nameserver-policy` 中补充，未补充的会走默认代理 DoH。
+- Stash iOS 3.6+ 默认对 Tailnet 域名和 100.64/10 自动路由，优先级高于配置文件规则；`Tailscale访问` 组选 DIRECT 在低版本才完全生效。MagicDNS 不需要也不应再添加 `nameserver-policy: '+.ts.net': 100.100.100.100`：该写法针对系统另装官方 Tailscale 客户端的 Clash/mihomo 场景，在内置 Tailscale 节点下可能反而让 `ts.net` 解析失败。若在「连接」页看到 `ts.net` 查询落入 `DNS出口`，说明自动路由没有生效，应先检查 Stash 版本和 Tailscale 节点状态。`geosite:private` 现已包含 `ts.net`，因此 `nameserver-policy` 不再把整个集合交给 `system`，而是显式枚举本地后缀，避免 Tailnet 主机名被明文发给本地 DNS；排查时也应确认 `ts.net` 查询没有落入 `system`。
 - 覆写的 `name` / `desc` / `icon` 仅用于界面展示，不参与配置合并，不会改变基础订阅的名称。

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import re
 import sys
 from pathlib import Path
@@ -16,7 +17,7 @@ except ImportError:
 TERMINALS = {"DIRECT", "REJECT"}
 RULE_OPTIONS = {"no-resolve", "resolve"}
 LOGICAL_RULE_TYPES = {"AND", "OR", "NOT"}
-EXPECTED_REPLACED_SECTIONS = {"rule-providers", "proxy-groups", "rules"}
+EXPECTED_REPLACED_SECTIONS = {"dns", "rule-providers", "proxy-groups", "rules"}
 GROUP_TYPES = {"select", "url-test", "fallback", "load-balance", "ssid", "smart"}
 PROVIDER_BEHAVIORS = {"classical", "domain"}
 PROVIDER_FORMATS = {"text", "yaml", "mrs"}
@@ -179,10 +180,44 @@ def resolve_argument_target(target: str, arguments: object) -> tuple[list[str] |
     return values, None
 
 
+def check_dns(config: dict) -> list[str]:
+    """Validate the parts of the dns section the overwrite depends on."""
+    errors: list[str] = []
+    dns = config.get("dns")
+    if not isinstance(dns, dict):
+        errors.append("dns must be a mapping")
+        return errors
+
+    nameserver = dns.get("nameserver")
+    if not isinstance(nameserver, list) or not nameserver:
+        errors.append("dns.nameserver must be a non-empty list")
+    elif not all(isinstance(server, str) and server for server in nameserver):
+        errors.append("dns.nameserver entries must be non-empty strings")
+
+    for key in ("nameserver-policy", "hosts"):
+        if key in dns and not isinstance(dns[key], dict):
+            errors.append(f"dns.{key} must be a mapping")
+    for key in ("fake-ip-filter", "fallback"):
+        if key in dns and not isinstance(dns[key], list):
+            errors.append(f"dns.{key} must be a list")
+
+    fake_ip_range = dns.get("fake-ip-range")
+    if fake_ip_range is not None:
+        try:
+            ipaddress.ip_network(str(fake_ip_range), strict=False)
+        except ValueError:
+            errors.append(f"dns.fake-ip-range is not a valid CIDR: {fake_ip_range!r}")
+
+    if "follow-rule" in dns and not isinstance(dns["follow-rule"], bool):
+        errors.append("dns.follow-rule must be a boolean")
+
+    return errors
+
+
 def check_structure(config: dict) -> list[str]:
     errors: list[str] = []
 
-    for key in ("name", "proxies", "rule-providers", "proxy-groups", "rules"):
+    for key in ("name", "dns", "proxies", "rule-providers", "proxy-groups", "rules"):
         if key not in config:
             errors.append(f"missing top-level key: {key}")
     if errors:
@@ -328,6 +363,8 @@ def main() -> int:
 
     errors = check_structure(config)
     errors.extend(check_arguments(config))
+    if "dns" in config:
+        errors.extend(check_dns(config))
     rules: list[list[str]] = []
     if not errors:
         try:
