@@ -1,14 +1,104 @@
 # ============================================================
 #  Stash 分流覆写 (.stoverride) · Tailscale 优化版
 #  基础配置：机场 Clash 订阅（提供节点池）
-#  35 个策略组；应用分流使用 Stash 内置 GEOSITE，仅 Apple.list 与 Steam CDN 为远程规则集
+#  35 个策略组；应用分流使用 GEOSITE（v2fly domain-list-community），仅 Apple.list 与 Steam CDN 为远程规则集
+#  DNS：阿里/DNSPod 加密 DoH+DoT（IP 端点），fake-ip，不使用明文引导 DNS
 #  Stash 5.1 beta+（smart 组为 5.1 新增，5.0 及以下会加载失败）
 # ============================================================
 name: Stash 分流覆写 · Tailscale 优化版
 icon: https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Qure.png
 desc: |-
   35 组分流，地区组 smart 智能选路（需 Stash 5.1 beta+）。
-  内置 Tailscale 直连访问，应用分流使用内置 GEOSITE，Steam CDN 直连。
+  内置 Tailscale 直连访问，应用分流使用 GEOSITE，Steam CDN 直连。
+  DNS 使用阿里/DNSPod 加密 DoH+DoT，fake-ip 模式。
+
+dns: #!replace
+  # 全加密上游：阿里 + DNSPod，DoH/DoT 各一条
+  # 全部使用 IP 端点，避免用明文 default-nameserver 解析 DoH/DoT 域名
+  nameserver: &dns_upstream
+    - https://223.5.5.5/dns-query
+    - https://1.12.12.12/dns-query
+    - tls://223.5.5.5:853
+    - tls://1.12.12.12:853
+  # 机场节点域名独立解析，同样走加密上游，不经过代理规则
+  proxy-server-nameserver: *dns_upstream
+  # 仅局域网/内网域名交给系统 DNS（system 是明文，但只用于本地名字）
+  nameserver-policy:
+    'geosite:private': system
+  # 与机场订阅保持一致的 fake-ip 网段
+  fake-ip-range: 198.18.0.0/15
+  # 以下域名返回真实 IP（沿用机场订阅并精简）
+  fake-ip-filter:
+    # 内网 / 本地
+    - 'geosite:private'
+    - '*.lan'
+    - '*.local'
+    - '*.localdomain'
+    - '*.home.arpa'
+    # Tailscale / MagicDNS
+    - '+.ts.net'
+    # 时间同步 / STUN：geosite 覆盖已知域名，通配符兜底小众域名
+    - 'geosite:category-ntp'
+    - 'geosite:category-stun'
+    - 'time.*.com'
+    - 'ntp.*.com'
+    - '+.pool.ntp.org'
+    - 'stun.*.*'
+    - 'stun.*.*.*'
+    - '+.stun.*.*'
+    - '+.stun.*.*.*'
+    # Apple 更新 / Captive Portal
+    - 'swscan.apple.com'
+    - 'mesu.apple.com'
+    - 'captive.apple.com'
+    # 微软连通性检测
+    - '*.msftconnecttest.com'
+    - '*.msftncsi.com'
+    # 国内音乐
+    - 'music.163.com'
+    - '*.music.163.com'
+    - '*.126.net'
+    - 'musicapi.taihe.com'
+    - 'music.taihe.com'
+    - 'songsearch.kugou.com'
+    - 'trackercdn.kugou.com'
+    - '*.kuwo.cn'
+    - 'api-jooxtt.sanook.com'
+    - 'api.joox.com'
+    - 'y.qq.com'
+    - '*.y.qq.com'
+    - '*.qqmusic.qq.com'
+    - '*.music.tc.qq.com'
+    - 'aqqmusic.tc.qq.com'
+    - 'amobile.music.tc.qq.com'
+    - 'localhost.ptlogin2.qq.com'
+    - '*.music.migu.cn'
+    - 'music.migu.cn'
+    # 网易 UU 加速器 / UU 远程（P2P 打洞需要真实 IP）
+    - '+.uu.163.com'
+    - '+.uuyc.163.com'
+    # 游戏平台 / 主机联机
+    - '+.wotgame.cn'
+    - '+.wggames.cn'
+    - '+.wowsgame.cn'
+    - '+.wargaming.net'
+    - '*.*.*.srv.nintendo.net'
+    - '*.*.stun.playstation.net'
+    - 'xbox.*.*.microsoft.com'
+    - '*.*.xboxlive.com'
+    - '*.ipv6.microsoft.com'
+    - 'teredo.*.*'
+    - 'teredo.*.*.*'
+    - 'speedtest.cros.wr.pvp.net'
+    # 国内直播
+    - 'www.douyu.com'
+    - 'activityapi.huya.com'
+    - 'activityapi.huya.com.w.cdngslb.com'
+    - 'www.bilibili.com'
+    - 'api.bilibili.com'
+    - 'a.w.bilicdn1.com'
+  # DNS 查询不跟随分流规则
+  follow-rule: false
 
 proxies:
   - name: Tailscale
@@ -258,26 +348,25 @@ proxy-groups: #!replace
 
 rules: #!replace
   # 0. APNs（按 Stash 官方 FAQ：推送走代理）
-  #    必须优先于 GEOIP,CN,DIRECT，否则国内解析结果会抢先命中 DIRECT
+  #    必须优先于国内直连规则，否则国内解析结果会抢先命中 DIRECT
   - RULE-SET,rp-APNs,苹果推送
   - DST-PORT,5223,苹果推送
-  # 1. 国内 IP 优先直连：域名解析结果为国内 IP 时，先于应用分流规则命中
-  #    避免米哈游等国内平台被 GEOSITE,category-games 误分流到「游戏平台」
-  - GEOIP,CN,DIRECT
-  # 2. Tailscale：Tailnet 域名及 IPv4/IPv6 地址走专用选择组
+  # 1. Tailscale：Tailnet 域名及 IPv4/IPv6 地址走专用选择组
   #    （Stash iOS 3.6+ 自动接管 MagicDNS 与 100.64/10，以下规则用于低版本兼容和兜底）
   - DOMAIN-SUFFIX,ts.net,Tailscale访问
   - IP-CIDR,100.64.0.0/10,Tailscale访问,no-resolve
   - IP-CIDR6,fd7a:115c:a1e0::/48,Tailscale访问,no-resolve
   # 内网/局域网地址直连，避免由 MATCH 规则代理
   - GEOIP,LAN,DIRECT,no-resolve
-  # 3. 直连：自建/UU
+  # 2. 直连：自建/UU
   - DOMAIN-SUFFIX,mytunnel.org,DIRECT
   - DOMAIN-SUFFIX,uu.163.com,DIRECT
   - DOMAIN-SUFFIX,netease.com,DIRECT
   - DST-PORT,3478,DIRECT
+  # 3. 国内域名直连：放在应用分流之前，避免国内服务被分到国外组
+  - GEOSITE,cn,DIRECT
   # 4. 应用分流规则集（精选）
-  # 应用分流统一使用 Stash 内置 GEOSITE（随内核更新，不依赖第三方 URL）
+  # 应用分流使用 GEOSITE（v2fly domain-list-community）
   - GEOSITE,telegram,即时通讯
   - GEOSITE,twitter,社交媒体
   - GEOSITE,facebook,社交媒体
@@ -309,11 +398,16 @@ rules: #!replace
   - GEOSITE,category-public-tracker,DIRECT
   # Steam 下载 CDN 直连：须优先于 Steam/游戏平台规则，避免下载流量经过代理
   - RULE-SET,rp-SteamCDN,DIRECT
+  # 国内游戏平台直连：须优先于 category-games，避免米哈游等被分到「游戏平台」
+  - GEOSITE,category-games-cn,DIRECT
   # 对齐 Shadowrocket 分组逻辑：Steam / 游戏平台 / 国外媒体分别由 GEOSITE 分流
   - GEOSITE,steam,Steam
   - GEOSITE,category-games,游戏平台
   - GEOSITE,category-entertainment,国外媒体
   - GEOSITE,category-ecommerce,国外电商
+
+  # 5. 国内 IP 兜底直连：只对前面未命中的连接做解析
+  - GEOIP,CN,DIRECT
 
   # 兜底规则：其余交由漏网之鱼组
   - MATCH,漏网之鱼
