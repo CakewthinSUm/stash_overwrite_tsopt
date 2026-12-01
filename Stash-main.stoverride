@@ -12,6 +12,9 @@ desc: |-
   内置 Tailscale 直连访问，应用分流使用 GEOSITE，Steam CDN 直连。
   DNS 分域：国内域名直连阿里/DNSPod 加密 DoH+DoT，海外域名走 Cloudflare DoH 经代理出口，fake-ip 模式；拦截公网 53/853。
 
+# 调试用：输出更详细的运行日志，便于排查 DNS/规则命中（验证完请改回 info 或删除）
+log-level: debug
+
 dns: #!replace
   # 分域 DNS：国内域名直连国内加密 DoH/DoT，海外及未归类域名经 DNS出口 代理出站
   # 全部使用 IP 端点，不使用明文 bootstrap 解析 DoH/DoT 域名
