@@ -213,8 +213,9 @@ proxy-groups: #!replace
       - 自动选择
       - DIRECT
   # DNS 出口：海外 DNS 查询经此组代理出站（不要选 DIRECT，否则 DNS 直连泄漏）
+  # 默认「自动选择」；如需与「手动选择」联动也可选它，但其中不能选到 DIRECT
   - name: DNS出口
-    icon: https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Global.png
+    icon: https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Cloudflare.png
     type: select
     proxies:
       - 自动选择
@@ -224,6 +225,7 @@ proxy-groups: #!replace
       - 日本节点
       - 台湾节点
       - 其他地区
+      - 手动选择
   - name: 即时通讯
     icon: https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Telegram.png
     type: select

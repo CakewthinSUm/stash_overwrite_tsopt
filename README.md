@@ -63,7 +63,7 @@ DNS 上游：国内域名用阿里公共 DNS（`223.5.5.5`）与 DNSPod（`1.12.
 - DNS 上游使用阿里/DNSPod（国内）与 Cloudflare（海外）的 IP 端点；若上游调整 IP 或停止 IP 接入，需要同步更新 `nameserver` 及 rules 顶部的 DNS 出口/直连规则。
 - 分域 DNS 的取舍：`geosite:cn` 未收录、但实际部署在国内的域名会走海外 DNS，可能拿到海外 IP 而被代理；需要时可把这些域名加入 `nameserver-policy` 的国内项。
 - `fake-ip-filter` 中需要真实 IP 的海外域名（NTP/STUN、Apple 更新、微软连通性检测、Joox、Wargaming 等）已在 `nameserver-policy` 指回国内 DNS，避免解析依赖代理；未列出的长尾域名仍走代理 DoH。
-- 海外 DNS 依赖 `DNS出口` 组所选节点，节点不可用时海外域名解析失败；该组不含 DIRECT，无法选到直连。
+- 海外 DNS 依赖 `DNS出口` 组所选节点，节点不可用时海外域名解析失败；该组默认不含 DIRECT，但若选了其中的「手动选择」，需保证 `手动选择` 组本身也没有选到 DIRECT，否则 DNS 会直连泄漏。
 - rules 会 `REJECT` 非局域网的 53/853：硬编码 DNS 的 App、UU 加速器、自带 DoT 的拦截类 App 可能异常；DoH（443）不受影响，仍可绕过。
 - 该拦截依赖 `GEOIP,LAN` 判定内网，且必须排在 DNS 直连/出口规则与 Tailscale、LAN 规则之后，否则会误伤国内 DoT 与 Tailnet DNS。
 - `dns` 使用 `#!replace`，基础订阅自带的 DNS 自定义（如内部域名 `nameserver-policy`、自定义 `fake-ip-filter`、`fallback`）会被丢弃；需要时在本文件补回。
