@@ -59,7 +59,13 @@ dns: #!replace
     'speedtest.cros.wr.pvp.net': *cn_dns
     '+.wargaming.net': *cn_dns
     # 仅局域网/内网域名交给系统 DNS（system 是明文，但只用于本地名字）
-    'geosite:private': system
+    # 注意：v2fly 的 geosite:private 现已包含 ts.net；若把整个集合交给 system，
+    # 会与 Tailscale MagicDNS 自动路由冲突，并把 Tailnet 主机名明文发给当前 Wi-Fi 的 DNS。
+    # 因此显式枚举常见本地后缀，把 ts.net 留给自动路由。
+    '+.lan': system
+    '+.local': system
+    '+.localdomain': system
+    '+.home.arpa': system
   # 机场节点域名：直连国内加密上游解析，不经代理
   proxy-server-nameserver: *cn_dns
   # 与机场订阅保持一致的 fake-ip 网段
@@ -120,7 +126,7 @@ dns: #!replace
     - '+.wowsgame.cn'
     - '+.wargaming.net'
     - '*.*.*.srv.nintendo.net'
-    - '*.*.stun.playstation.net'
+    - '+.stun.playstation.net'
     - 'xbox.*.*.microsoft.com'
     - '*.*.xboxlive.com'
     - '*.ipv6.microsoft.com'
@@ -237,8 +243,9 @@ proxy-groups: #!replace
       - 其他地区
       - 自动选择
       - DIRECT
-  # DNS 出口：海外 DNS 查询经此组代理出站（不要选 DIRECT，否则 DNS 直连泄漏）
-  # 默认「自动选择」；如需与「手动选择」联动也可选它，但其中不能选到 DIRECT
+  # DNS 出口：海外 DNS 查询经此组代理出站。成员只包含机场节点组，
+  # 不含 DIRECT，也不含可到达 DIRECT 的「手动选择」，从结构上避免 DNS 直连泄漏。
+  # （若所有成员组都为空，Stash 仍会把该组当作 DIRECT，此时需检查机场节点。）
   - name: DNS出口
     icon: https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Cloudflare.png
     type: select
@@ -250,7 +257,6 @@ proxy-groups: #!replace
       - 日本节点
       - 台湾节点
       - 其他地区
-      - 手动选择
   - name: 即时通讯
     icon: https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Telegram.png
     type: select
@@ -444,6 +450,10 @@ rules: #!replace
   - DOMAIN-SUFFIX,ipv6.microsoft.com,DIRECT
   - DOMAIN-KEYWORD,xbox,DIRECT
   - DOMAIN-KEYWORD,teredo,DIRECT
+  # Windows 连通性检测：与 fake-ip-filter / nameserver-policy 的真实 IP + 国内 DNS 对齐，固定直连，
+  # 避免命中 GEOSITE,microsoft 后被默认代理，出现联网状态误判
+  - DOMAIN-SUFFIX,msftconnecttest.com,DIRECT
+  - DOMAIN-SUFFIX,msftncsi.com,DIRECT
   # STUN 直连开关（覆写参数 stun_rule，整条规则替换）：
   #   开 = OR 规则：category-stun 全部域名与 3478 端口直连，兼容性最好，浏览器 WebRTC 会暴露真实 IP
   #   关 = 永不匹配的占位规则：STUN 不特殊处理，完全按原分流（若想只让主机联机域名直连，上面已固定直连）
