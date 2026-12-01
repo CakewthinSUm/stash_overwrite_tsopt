@@ -1,7 +1,7 @@
 # ============================================================
 #  Stash 分流覆写 (.stoverride) · Tailscale 优化版
 #  基础配置：机场 Clash 订阅（提供节点池）
-#  35 个策略组；应用分流使用 GEOSITE（v2fly domain-list-community），仅 Apple.list 与 Steam CDN 为远程规则集
+#  35 个策略组；应用分流使用 GEOSITE（v2fly domain-list-community），仅 Apple.list、APNs 与 Steam CDN 为远程规则集
 #  DNS：阿里/DNSPod 加密 DoH+DoT（IP 端点），fake-ip，不使用明文引导 DNS
 #  Stash 5.1 beta+（smart 组为 5.1 新增，5.0 及以下会加载失败）
 # ============================================================
@@ -358,11 +358,14 @@ rules: #!replace
   - IP-CIDR6,fd7a:115c:a1e0::/48,Tailscale访问,no-resolve
   # 内网/局域网地址直连，避免由 MATCH 规则代理
   - GEOIP,LAN,DIRECT,no-resolve
-  # 2. 直连：自建/UU
+  # 2. 直连：自建/UU/NTP/STUN
   - DOMAIN-SUFFIX,mytunnel.org,DIRECT
   - DOMAIN-SUFFIX,uu.163.com,DIRECT
   - DOMAIN-SUFFIX,netease.com,DIRECT
   - DST-PORT,3478,DIRECT
+  - DST-PORT,123,DIRECT
+  - GEOSITE,category-ntp,DIRECT
+  - GEOSITE,category-stun,DIRECT
   # 3. 国内域名直连：放在应用分流之前，避免国内服务被分到国外组
   - GEOSITE,cn,DIRECT
   # 4. 应用分流规则集（精选）
