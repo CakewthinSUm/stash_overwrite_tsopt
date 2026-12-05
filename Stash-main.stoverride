@@ -182,13 +182,12 @@ rule-providers: #!replace
     interval: 86400
 
 proxy-groups: #!replace
-  # Tailscale 专用选择组：可选择走 Tailnet 或直连
+  # Tailscale 专用组：固定走内置 Tailscale 节点（不提供 DIRECT 旁路）
   - name: Tailscale访问
     icon: https://tailscale.com/favicon.png
     type: select
     proxies:
       - Tailscale
-      - DIRECT
   - name: 香港节点
     icon: https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Hong_Kong.png
     type: smart
@@ -422,7 +421,7 @@ rules: #!replace
   #    必须优先于国内直连规则，否则国内解析结果会抢先命中 DIRECT
   - RULE-SET,rp-APNs,苹果推送
   - DST-PORT,5223,苹果推送
-  # 1. Tailscale：Tailnet 域名及 IPv4/IPv6 地址走专用选择组
+  # 1. Tailscale：Tailnet 域名及 IPv4/IPv6 地址走专用组
   #    （Stash iOS 3.6+ 自动接管 MagicDNS 与 100.64/10，以下规则用于低版本兼容和兜底）
   - DOMAIN-SUFFIX,ts.net,Tailscale访问
   - IP-CIDR,100.64.0.0/10,Tailscale访问,no-resolve
