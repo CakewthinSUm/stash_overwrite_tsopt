@@ -2,7 +2,7 @@
 #  Stash 分流覆写 (.stoverride) · Tailscale 优化版
 #  基础配置：机场 Clash 订阅（提供节点池）
 #  36 个策略组；应用分流使用 GEOSITE（v2fly domain-list-community），仅 Apple.list、APNs 与 Steam CDN 为远程规则集
-#  DNS：国内域名走阿里/DNSPod 加密 DoH+DoT 直连，海外域名走 Cloudflare DoH 经代理出口，fake-ip，不使用明文引导 DNS，并拦截非局域网的 53/853
+#  DNS：国内域名走阿里/DNSPod 加密 DoH+DoT 直连，海外域名走 Google DoH（Cloudflare 为 fallback）经代理出口，fake-ip，不使用明文引导 DNS，并拦截非局域网的 53/853
 #  STUN：覆写参数「STUN 直连开关」可随时切换（开=全量直连，关=仅主机联机域名直连，其余按原分流）
 #  Stash 5.1 beta+（smart 组为 5.1 新增，5.0 及以下会加载失败）
 # ============================================================
@@ -12,7 +12,7 @@ desc: |-
   36 组分流，地区组 smart 智能选路（需 Stash 5.1 beta+）。
   STUN 直连开关（覆写参数）：开=全部 STUN 直连，关=仅主机联机域名直连、其余按原分流。
   内置 Tailscale 直连访问，应用分流使用 GEOSITE，Steam CDN 直连。
-  DNS 分域：国内域名直连阿里/DNSPod 加密 DoH+DoT，海外域名走 Cloudflare DoH 经代理出口，fake-ip 模式；拦截公网 53/853。
+  DNS 分域：国内域名直连阿里/DNSPod 加密 DoH+DoT，海外域名走 Google DoH（Cloudflare 为 fallback）经代理出口，fake-ip 模式；拦截公网 53/853。
 
 log-level: info
 
@@ -35,10 +35,25 @@ dns: #!replace
   # 分域 DNS：国内域名直连国内加密 DoH/DoT，海外及未归类域名经 DNS出口 代理出站
   # 全部使用 IP 端点，不使用明文 bootstrap 解析 DoH/DoT 域名
   # MagicDNS 由 Stash 3.6+ 自动路由接管（本配置要求 5.1+），不在 nameserver-policy 指定 100.100.100.100
-  # 默认上游（海外及未归类）：Cloudflare DoH，经 rules 中的 DNS出口 组代理
+  # 默认上游（海外及未归类）：Google 为主，Cloudflare 为 fallback，均经 rules 中的 DNS出口 组代理
+  # 主用 Google 的理由：它会向支持 ECS 的权威服务器发送客户端子网（即代理节点出口的 /24），
+  # CDN 因此能给出贴近节点的边缘，比只按解析器位置推断更准。代价是节点网段会告知权威服务器。
+  # Cloudflare 不发 ECS（官方 FAQ），隐私更好，留作 fallback。
+  # 注意：Stash 对多个上游是「并发请求、采用最快响应」，不是顺序回退，
+  # 所以不能把两家混在同一个 nameserver 列表里——那样同一域名的答案会在两家
+  # 各自的 CDN 视图之间来回跳。放进 fallback + fallback-filter 后结果确定。
+  # 每条海外查询只发 2 条并发 DoH（1 主 + 1 备），符合官方「移动端 1–2 个」的建议。
+  # 同厂商的第二个 anycast IP（8.8.4.4 / 1.0.0.1）不配成上游，但 rules 里仍保留它们的
+  # 出口规则：万一有 App 自己拿这两个 IP 做 DoH，也不会落到 MATCH 被直连出去。
   nameserver:
+    - https://8.8.8.8/dns-query
+  fallback:
     - https://1.1.1.1/dns-query
-    - https://1.0.0.1/dns-query
+  # geoip 关掉：只要 Google 给出了非 bogon 的地址就采纳，不做国家判断
+  fallback-filter:
+    geoip: false
+    ipcidr:
+      - 240.0.0.0/4
   # 国内域名：直连国内加密上游，保证拿到大陆 CDN IP、GEOIP,CN 正常直连
   nameserver-policy:
     'geosite:cn': &cn_dns
@@ -417,6 +432,12 @@ rules: #!replace
   - AND,((DST-PORT,853),(IP-CIDR,1.12.12.12/32,no-resolve)),DIRECT
   - AND,((DST-PORT,443),(IP-CIDR,1.1.1.1/32,no-resolve)),DNS出口
   - AND,((DST-PORT,443),(IP-CIDR,1.0.0.1/32,no-resolve)),DNS出口
+  # 海外 DoH：Google（主，8.8.8.8）与 Cloudflare（fallback，1.1.1.1）都必须显式指向 DNS出口，
+  # 否则会落到 MATCH 规则；若「漏网之鱼」被设为 DIRECT，这条查询就会明文出网。
+  # 同厂商的第二个 anycast IP（8.8.4.4 / 1.0.0.1）已不配成上游，规则仍保留作兜底：
+  # 有 App 自己拿它们做 DoH 时同样走代理，而不是落到 MATCH。
+  - AND,((DST-PORT,443),(IP-CIDR,8.8.8.8/32,no-resolve)),DNS出口
+  - AND,((DST-PORT,443),(IP-CIDR,8.8.4.4/32,no-resolve)),DNS出口
   # 0. APNs（按 Stash 官方 FAQ：推送走代理）
   #    必须优先于国内直连规则，否则国内解析结果会抢先命中 DIRECT
   - RULE-SET,rp-APNs,苹果推送
