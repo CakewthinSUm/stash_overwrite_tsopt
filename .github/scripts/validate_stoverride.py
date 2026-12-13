@@ -201,6 +201,42 @@ def check_dns(config: dict) -> list[str]:
         if key in dns and not isinstance(dns[key], list):
             errors.append(f"dns.{key} must be a list")
 
+    proxy_ns = dns.get("proxy-server-nameserver")
+    if "proxy-server-nameserver" in dns:
+        if not isinstance(proxy_ns, list) or not proxy_ns:
+            errors.append("dns.proxy-server-nameserver must be a non-empty list")
+        elif not all(isinstance(server, str) and server for server in proxy_ns):
+            errors.append("dns.proxy-server-nameserver entries must be non-empty strings")
+
+    if "fallback-filter" in dns:
+        ff = dns["fallback-filter"]
+        if not isinstance(ff, dict):
+            errors.append("dns.fallback-filter must be a mapping")
+        else:
+            if "geoip" in ff and not isinstance(ff["geoip"], bool):
+                errors.append("dns.fallback-filter.geoip must be a boolean")
+            if "geoip-code" in ff and (not isinstance(ff["geoip-code"], str) or not ff["geoip-code"]):
+                errors.append("dns.fallback-filter.geoip-code must be a non-empty string")
+            if "ipcidr" in ff:
+                if not isinstance(ff["ipcidr"], list):
+                    errors.append("dns.fallback-filter.ipcidr must be a list")
+                else:
+                    for cidr in ff["ipcidr"]:
+                        try:
+                            ipaddress.ip_network(str(cidr), strict=False)
+                        except ValueError:
+                            errors.append(f"dns.fallback-filter.ipcidr has invalid CIDR: {cidr!r}")
+
+    policy = dns.get("nameserver-policy")
+    if isinstance(policy, dict) and "geosite:geolocation-!cn" in policy:
+        policy_keys = list(policy.keys())
+        non_cn_idx = policy_keys.index("geosite:geolocation-!cn")
+        for cn_key in ("geosite:cn", "geosite:category-ntp", "geosite:category-stun"):
+            if cn_key in policy_keys and policy_keys.index(cn_key) > non_cn_idx:
+                errors.append(
+                    f"dns.nameserver-policy key {cn_key!r} must appear before 'geosite:geolocation-!cn'"
+                )
+
     fake_ip_range = dns.get("fake-ip-range")
     if fake_ip_range is not None:
         try:

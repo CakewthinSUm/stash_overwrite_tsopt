@@ -2,7 +2,7 @@
 #  Stash 分流覆写 (.stoverride) · Tailscale 优化版
 #  基础配置：机场 Clash 订阅（提供节点池）
 #  36 个策略组；应用分流使用 GEOSITE（v2fly domain-list-community），仅 Apple.list、APNs 与 Steam CDN 为远程规则集
-#  DNS：默认与国内域名走阿里/DNSPod 加密 DoH 直连，海外域名与非 CN fallback 走 Google DoH（8.8.8.8）经代理出口，fake-ip，不使用明文引导 DNS，并拦截非局域网的 53/853
+#  DNS：默认国内阿里/DNSPod 加密 DoH+DoT 直连，geosite:geolocation-!cn 走 Google DoH+DoT（8.8.8.8/8.8.4.4）经代理出口，未分类域名由 fallback + geoip: CN 兜底，fake-ip，不使用明文引导 DNS，并拦截非局域网的 53/853
 #  STUN：覆写参数「STUN 直连开关」可随时切换（开=全量直连，关=仅主机联机域名直连，其余按原分流）
 #  Stash 5.1 beta+（smart 组为 5.1 新增，5.0 及以下会加载失败）
 # ============================================================
@@ -12,7 +12,7 @@ desc: |-
   36 组分流，地区组 smart 智能选路（需 Stash 5.1 beta+）。
   STUN 直连开关（覆写参数）：开=全部 STUN 直连，关=仅主机联机域名直连、其余按原分流。
   内置 Tailscale 直连访问，应用分流使用 GEOSITE，Steam CDN 直连。
-  DNS 分域：默认与国内域名直连阿里/DNSPod 加密 DoH，海外域名与非 CN fallback 走 Google DoH 经代理出口，fake-ip 模式；拦截公网 53/853。
+  DNS 分域：默认国内阿里/DNSPod 加密 DoH+DoT 直连，geosite:geolocation-!cn 走 Google DoH+DoT（8.8.8.8/8.8.4.4）经代理出口，未分类域名由 fallback + geoip: CN 兜底，fake-ip 模式；拦截公网 53/853。
 
 log-level: info
 
@@ -32,31 +32,43 @@ arguments:
         label: 关（不特殊处理，按原分流）
 
 dns: #!replace
-  # 分域 DNS：默认与国内域名直连阿里/DNSPod 加密 DoH，已知海外（geolocation-!cn）及非 CN fallback 经 DNS出口 走 Google DoH（8.8.8.8）出站
-  # 全部使用 IP 端点，不使用明文 bootstrap 解析 DoH 域名
-  # MagicDNS 由 Stash 3.6+ 自动路由接管（本配置要求 5.1+），不在 nameserver-policy 指定 100.100.100.100
-  # 默认上游（国内及未归类长尾域名）：阿里 + DNSPod DoH 直连，保证国内长尾域名拿到大陆 CDN IP、GEOIP,CN 正常直连
-  # fallback 上游（非 CN 结果回退）：仅使用 Google DoH（8.8.8.8），经 rules 中的 DNS出口 组代理；
-  # 不混入 Cloudflare（1.1.1.1），避免支持 ECS 的 Google 与不发 ECS 的 Cloudflare 在同一列表内导致 CDN 视图跳变。
-  # Google 会向支持 ECS 的权威服务器发送代理节点出口 /24，CDN 选点更贴近节点。
+  # 分域 DNS（稳定性优先）：默认走国内加密 DoH/DoT（阿里 + DNSPod），
+  # 已知国内（geosite:cn / NTP / STUN）在 nameserver-policy 显式指定国内池并跳过 fallback；
+  # 已知海外（geosite:geolocation-!cn）直接走 Google DoH+DoT 经 DNS出口 代理出站，不经过国内 DNS。
+  # 未分类域名同时并发查询默认国内池与 fallback（Google），由 fallback-filter（geoip: CN）判定。
+  # 全部使用 IP 端点，不使用明文 bootstrap 解析 DoH/DoT 域名；
+  # MagicDNS 由 Stash 3.6+ 自动路由接管（本配置要求 5.1+），不在 nameserver-policy 指定 100.100.100.100。
+  # 稳定性与冗余取舍：不以移动端 1–2 个上游的最低内存并发为限，国内池与海外池均采用「双 IP + DoH/DoT 双协议」共 4 路并发：
+  # - 若 HTTP/2 DoH 偶发建连卡顿，DoT 可抢先返回；若某代理节点阻断 853，DoH 仍可正常解析。
+  # - 海外池全部使用 Google（8.8.8.8 / 8.8.4.4），因为它会向支持 ECS 的权威服务器发送代理出口 /24 子网，
+  #   CDN 能给出贴近节点的边缘，且同厂商双 IP 并发不会像跨厂商混用那样导致同一域名的 CDN 视图来回跳。
+  # - Cloudflare（1.1.1.1 / 1.0.0.1）不再配为上游，但 rules 顶部仍保留它们的 443 出口规则兜底自建 DoH 的 App。
   nameserver: &cn_dns
     - https://223.5.5.5/dns-query
     - https://1.12.12.12/dns-query
-  fallback:
+    - tls://223.5.5.5:853
+    - tls://1.12.12.12:853
+  fallback: &foreign_dns
     - https://8.8.8.8/dns-query
-  # geoip 打开（CN）：未命中 nameserver-policy 的未归类域名，若默认上游返回非 CN 或 bogon IP，则采用 fallback（8.8.8.8）
+    - https://8.8.4.4/dns-query
+    - tls://8.8.8.8:853
+    - tls://8.8.4.4:853
+  # 仅对未命中 nameserver-policy 的未分类域名生效：国内 DNS 返回 CN IP 即采纳；
+  # 返回空、bogon（240.0.0.0/4）或非 CN IP 时改用 Google fallback 结果。
   fallback-filter:
     geoip: true
     geoip-code: CN
     ipcidr:
       - 240.0.0.0/4
-  # 分域策略（精确域名 > 通配符 > 集合按配置顺序）：
+  # 域名分流策略：精准域名 / 通配符优先级高于 geosite；多个 geosite 按声明顺序命中第一个，
+  # 因此 geosite:cn / category-ntp / category-stun 必须排在 geosite:geolocation-!cn 之前。
   nameserver-policy:
-    # 已知国内域名直接走国内加密上游，避免触发多余的 fallback 代理查询，且优先于 geolocation-!cn
     'geosite:cn': *cn_dns
-    # fake-ip-filter 中需要真实 IP 的海外功能域名：指回国内 DNS，必须排在 geolocation-!cn 之前
+    # fake-ip-filter 中需要真实 IP 的海外域名（NTP/STUN 等）：排在 geolocation-!cn 之前指回国内 DNS，避免解析依赖代理
     'geosite:category-ntp': *cn_dns
     'geosite:category-stun': *cn_dns
+    # 已知海外域名：直接走 Google DoH+DoT（经 DNS出口），不经国内 DNS，不泄漏查询
+    'geosite:geolocation-!cn': *foreign_dns
     'swscan.apple.com': *cn_dns
     'mesu.apple.com': *cn_dns
     'captive.apple.com': *cn_dns
@@ -66,9 +78,6 @@ dns: #!replace
     'api-jooxtt.sanook.com': *cn_dns
     'speedtest.cros.wr.pvp.net': *cn_dns
     '+.wargaming.net': *cn_dns
-    # 已知海外域名：直接走 Google DoH 经 DNS出口 代理，不经国内上游查询
-    'geosite:geolocation-!cn':
-      - https://8.8.8.8/dns-query
     # 仅局域网/内网域名交给系统 DNS（system 是明文，但只用于本地名字）
     # 注意：v2fly 的 geosite:private 现已包含 ts.net；若把整个集合交给 system，
     # 会与 Tailscale MagicDNS 自动路由冲突，并把 Tailnet 主机名明文发给当前 Wi-Fi 的 DNS。
@@ -420,18 +429,22 @@ proxy-groups: #!replace
       - DIRECT
 
 rules: #!replace
-  # DNS 出口（配合 dns.follow-rule: true）：国内 DoH(443) 直连，海外 DoH(443) 经 DNS出口 组代理
-  # 限定端口，避免应用自带的 53/853 明文 DNS 或 DoT 借这些 IP 绕过下方 53/853 拦截
+  # DNS 出口（配合 dns.follow-rule: true）：国内 DoH(443)/DoT(853) 直连，海外 Google DoH(443)/DoT(853) 经 DNS出口 组代理
+  # 限定端口，避免应用自带的 53 明文 DNS 借这些 IP 绕过下方 53/853 拦截
   - AND,((DST-PORT,443),(IP-CIDR,223.5.5.5/32,no-resolve)),DIRECT
+  - AND,((DST-PORT,853),(IP-CIDR,223.5.5.5/32,no-resolve)),DIRECT
   - AND,((DST-PORT,443),(IP-CIDR,1.12.12.12/32,no-resolve)),DIRECT
+  - AND,((DST-PORT,853),(IP-CIDR,1.12.12.12/32,no-resolve)),DIRECT
+  # 海外 DoH+DoT：Google（8.8.8.8 / 8.8.4.4）的 443 与 853 均必须显式指向 DNS出口，
+  # 否则会落到 MATCH 或被下方 853 REJECT 拦截；若「漏网之鱼」被设为 DIRECT，还会导致明文/直连泄漏。
+  # Cloudflare（1.1.1.1 / 1.0.0.1）已不配为上游，仍保留 443 出口规则作兜底：
+  # 有 App 自己拿这两个 IP 做 DoH 时同样走代理，而不是落到 MATCH。
+  - AND,((DST-PORT,443),(IP-CIDR,8.8.8.8/32,no-resolve)),DNS出口
+  - AND,((DST-PORT,853),(IP-CIDR,8.8.8.8/32,no-resolve)),DNS出口
+  - AND,((DST-PORT,443),(IP-CIDR,8.8.4.4/32,no-resolve)),DNS出口
+  - AND,((DST-PORT,853),(IP-CIDR,8.8.4.4/32,no-resolve)),DNS出口
   - AND,((DST-PORT,443),(IP-CIDR,1.1.1.1/32,no-resolve)),DNS出口
   - AND,((DST-PORT,443),(IP-CIDR,1.0.0.1/32,no-resolve)),DNS出口
-  # 海外 DoH：上游使用 Google（8.8.8.8），必须显式指向 DNS出口，
-  # 否则会落到 MATCH 规则；若「漏网之鱼」被设为 DIRECT，这条查询就会直连出网。
-  # 同厂商的第二个 anycast IP（8.8.4.4）及 Cloudflare（1.1.1.1 / 1.0.0.1）虽不配成上游，
-  # 规则仍保留作兜底：有 App 自己拿它们做 DoH 时同样走代理，而不是落到 MATCH。
-  - AND,((DST-PORT,443),(IP-CIDR,8.8.8.8/32,no-resolve)),DNS出口
-  - AND,((DST-PORT,443),(IP-CIDR,8.8.4.4/32,no-resolve)),DNS出口
   # 0. APNs（按 Stash 官方 FAQ：推送走代理）
   #    必须优先于国内直连规则，否则国内解析结果会抢先命中 DIRECT
   - RULE-SET,rp-APNs,苹果推送
@@ -444,7 +457,7 @@ rules: #!replace
   # 内网/局域网地址直连，避免由 MATCH 规则代理
   - GEOIP,LAN,DIRECT,no-resolve
   # 拦截非局域网的 53/853：阻止 App 自带明文 DNS / DoT 绕过 Stash 的 DNS
-  # 放在 DNS 直连/出口规则与 Tailscale、LAN 之后，避免误伤 Tailnet 与局域网 DNS
+  # 放在 DNS 直连/出口规则与 Tailscale、LAN 之后，避免误伤国内/海外 DoT 与 Tailnet DNS
   - AND,((NOT,((GEOIP,LAN,no-resolve))),(DST-PORT,53)),REJECT
   - AND,((NOT,((GEOIP,LAN,no-resolve))),(DST-PORT,853)),REJECT
   # 2. 直连：自建/UU/NTP/STUN
