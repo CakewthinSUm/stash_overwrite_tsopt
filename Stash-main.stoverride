@@ -2,17 +2,17 @@
 #  Stash 分流覆写 (.stoverride) · Tailscale 优化版
 #  基础配置：机场 Clash 订阅（提供节点池）
 #  36 个策略组；应用分流使用 GEOSITE（v2fly domain-list-community），仅 Apple.list、APNs 与 Steam CDN 为远程规则集
-#  DNS：默认国内阿里/DNSPod 加密 DoH+DoT 直连，geosite:geolocation-!cn 走 Google DoH+DoT（8.8.8.8/8.8.4.4）经代理出口，未分类域名由 fallback + geoip: CN 兜底，fake-ip，不使用明文引导 DNS，并拦截非局域网的 53/853
-#  STUN：覆写参数「STUN 直连开关」可随时切换（开=全量直连，关=仅主机联机域名直连，其余按原分流）
+#  DNS：默认国内阿里/DNSPod 加密 DoH+DoT 直连，geosite:geolocation-!cn 走 Google DoH+DoT（8.8.8.8/8.8.4.4）经代理出口，未分类域名由 fallback + geoip: CN 兜底，fake-ip，不使用明文引导 DNS
+#  STUN：覆写参数「STUN 直连开关」可随时切换（开=category-stun 域名直连，关=仅主机联机域名直连，其余按原分流）
 #  Stash 5.1 beta+（smart 组为 5.1 新增，5.0 及以下会加载失败）
 # ============================================================
 name: Stash 分流覆写 · Tailscale 优化版
 icon: https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Qure.png
 desc: |-
   36 组分流，地区组 smart 智能选路（需 Stash 5.1 beta+）。
-  STUN 直连开关（覆写参数）：开=全部 STUN 直连，关=仅主机联机域名直连、其余按原分流。
+  STUN 直连开关（覆写参数）：开=category-stun 域名直连，关=仅主机联机域名直连、其余按原分流。
   内置 Tailscale 直连访问，应用分流使用 GEOSITE，Steam CDN 直连。
-  DNS 分域：默认国内阿里/DNSPod 加密 DoH+DoT 直连，geosite:geolocation-!cn 走 Google DoH+DoT（8.8.8.8/8.8.4.4）经代理出口，未分类域名由 fallback + geoip: CN 兜底，fake-ip 模式；拦截公网 53/853。
+  DNS 分域：默认国内阿里/DNSPod 加密 DoH+DoT 直连，geosite:geolocation-!cn 走 Google DoH+DoT（8.8.8.8/8.8.4.4）经代理出口，未分类域名由 fallback + geoip: CN 兜底，fake-ip 模式。
 
 log-level: info
 
@@ -23,11 +23,11 @@ arguments:
   stun_rule:
     type: select
     title: STUN 直连开关
-    description: 开=category-stun 全部域名与 3478 端口直连，浏览器 WebRTC 会暴露真实公网 IP；关=不特殊处理，STUN 完全按原分流
-    default: 'OR,((DST-PORT,3478),(GEOSITE,category-stun)),DIRECT'
+    description: 开=category-stun 全部域名直连，浏览器 WebRTC 可能暴露真实公网 IP；关=不特殊处理，STUN 完全按原分流（不使用无差别 3478 端口规则，避免误伤海外语音/TURN）
+    default: 'GEOSITE,category-stun,DIRECT'
     options:
-      - value: 'OR,((DST-PORT,3478),(GEOSITE,category-stun)),DIRECT'
-        label: 开（全部 STUN 直连）
+      - value: 'GEOSITE,category-stun,DIRECT'
+        label: 开（STUN 域名直连）
       - value: 'DOMAIN,stun-switch-off.invalid,DIRECT'
         label: 关（不特殊处理，按原分流）
 
@@ -78,6 +78,11 @@ dns: #!replace
     'api-jooxtt.sanook.com': *cn_dns
     'speedtest.cros.wr.pvp.net': *cn_dns
     '+.wargaming.net': *cn_dns
+    '+.srv.nintendo.net': *cn_dns
+    '+.stun.playstation.net': *cn_dns
+    '+.xboxlive.com': *cn_dns
+    'xbox.*.*.microsoft.com': *cn_dns
+    '+.ipv6.microsoft.com': *cn_dns
     # 仅局域网/内网域名交给系统 DNS（system 是明文，但只用于本地名字）
     # 注意：v2fly 的 geosite:private 现已包含 ts.net；若把整个集合交给 system，
     # 会与 Tailscale MagicDNS 自动路由冲突，并把 Tailnet 主机名明文发给当前 Wi-Fi 的 DNS。
@@ -153,6 +158,10 @@ dns: #!replace
     - 'teredo.*.*'
     - 'teredo.*.*.*'
     - 'speedtest.cros.wr.pvp.net'
+    # 无畏契约国服及腾讯反作弊（直连并跳过 Fake-IP）
+    - '+.val.qq.com'
+    - '+.anticheatexpert.com'
+    - '+.gamesafe.qq.com'
     # 国内直播
     - 'www.douyu.com'
     - 'activityapi.huya.com'
@@ -430,13 +439,13 @@ proxy-groups: #!replace
 
 rules: #!replace
   # DNS 出口（配合 dns.follow-rule: true）：国内 DoH(443)/DoT(853) 直连，海外 Google DoH(443)/DoT(853) 经 DNS出口 组代理
-  # 限定端口，避免应用自带的 53 明文 DNS 借这些 IP 绕过下方 53/853 拦截
+  # 限定端口，仅放行上述 DoH(443)/DoT(853) 加密上游
   - AND,((DST-PORT,443),(IP-CIDR,223.5.5.5/32,no-resolve)),DIRECT
   - AND,((DST-PORT,853),(IP-CIDR,223.5.5.5/32,no-resolve)),DIRECT
   - AND,((DST-PORT,443),(IP-CIDR,1.12.12.12/32,no-resolve)),DIRECT
   - AND,((DST-PORT,853),(IP-CIDR,1.12.12.12/32,no-resolve)),DIRECT
   # 海外 DoH+DoT：Google（8.8.8.8 / 8.8.4.4）的 443 与 853 均必须显式指向 DNS出口，
-  # 否则会落到 MATCH 或被下方 853 REJECT 拦截；若「漏网之鱼」被设为 DIRECT，还会导致明文/直连泄漏。
+  # 否则会落到 MATCH；若「漏网之鱼」被设为 DIRECT，还会导致明文/直连泄漏。
   # Cloudflare（1.1.1.1 / 1.0.0.1）已不配为上游，仍保留 443 出口规则作兜底：
   # 有 App 自己拿这两个 IP 做 DoH 时同样走代理，而不是落到 MATCH。
   - AND,((DST-PORT,443),(IP-CIDR,8.8.8.8/32,no-resolve)),DNS出口
@@ -447,8 +456,8 @@ rules: #!replace
   - AND,((DST-PORT,443),(IP-CIDR,1.0.0.1/32,no-resolve)),DNS出口
   # 0. APNs（按 Stash 官方 FAQ：推送走代理）
   #    必须优先于国内直连规则，否则国内解析结果会抢先命中 DIRECT
+  #    不使用无差别 DST-PORT,5223，避免误劫持无畏契约国服聊天服（alpha1-chat.val.qq.com:5223）等 XMPP 服务
   - RULE-SET,rp-APNs,苹果推送
-  - DST-PORT,5223,苹果推送
   # 1. Tailscale：Tailnet 域名及 IPv4/IPv6 地址走专用组
   #    （Stash iOS 3.6+ 自动接管 MagicDNS 与 100.64/10，以下规则用于低版本兼容和兜底）
   - DOMAIN-SUFFIX,ts.net,Tailscale访问
@@ -456,10 +465,6 @@ rules: #!replace
   - IP-CIDR6,fd7a:115c:a1e0::/48,Tailscale访问,no-resolve
   # 内网/局域网地址直连，避免由 MATCH 规则代理
   - GEOIP,LAN,DIRECT,no-resolve
-  # 拦截非局域网的 53/853：阻止 App 自带明文 DNS / DoT 绕过 Stash 的 DNS
-  # 放在 DNS 直连/出口规则与 Tailscale、LAN 之后，避免误伤国内/海外 DoT 与 Tailnet DNS
-  - AND,((NOT,((GEOIP,LAN,no-resolve))),(DST-PORT,53)),REJECT
-  - AND,((NOT,((GEOIP,LAN,no-resolve))),(DST-PORT,853)),REJECT
   # 2. 直连：自建/UU/NTP/STUN
   - DOMAIN-SUFFIX,mytunnel.org,DIRECT
   - DOMAIN-SUFFIX,uu.163.com,DIRECT
@@ -475,14 +480,13 @@ rules: #!replace
   - DOMAIN-SUFFIX,stun.playstation.net,DIRECT
   - DOMAIN-SUFFIX,xboxlive.com,DIRECT
   - DOMAIN-SUFFIX,ipv6.microsoft.com,DIRECT
-  - DOMAIN-KEYWORD,xbox,DIRECT
   - DOMAIN-KEYWORD,teredo,DIRECT
   # Windows 连通性检测：与 fake-ip-filter / nameserver-policy 的真实 IP + 国内 DNS 对齐，固定直连，
   # 避免命中 GEOSITE,microsoft 后被默认代理，出现联网状态误判
   - DOMAIN-SUFFIX,msftconnecttest.com,DIRECT
   - DOMAIN-SUFFIX,msftncsi.com,DIRECT
   # STUN 直连开关（覆写参数 stun_rule，整条规则替换）：
-  #   开 = OR 规则：category-stun 全部域名与 3478 端口直连，兼容性最好，浏览器 WebRTC 会暴露真实 IP
+  #   开 = GEOSITE,category-stun,DIRECT：category-stun 全部域名直连，不使用无差别 DST-PORT,3478，避免误伤海外语音/TURN，但浏览器 WebRTC 仍可能暴露真实 IP
   #   关 = 永不匹配的占位规则：STUN 不特殊处理，完全按原分流（若想只让主机联机域名直连，上面已固定直连）
   - '${args.stun_rule}'
   - DST-PORT,123,DIRECT
