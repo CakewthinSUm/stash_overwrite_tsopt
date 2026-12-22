@@ -19,7 +19,7 @@ RULE_OPTIONS = {"no-resolve", "resolve"}
 LOGICAL_RULE_TYPES = {"AND", "OR", "NOT"}
 EXPECTED_REPLACED_SECTIONS = {"dns", "rule-providers", "proxy-groups", "rules"}
 GROUP_TYPES = {"select", "url-test", "fallback", "load-balance", "ssid", "smart"}
-PROVIDER_BEHAVIORS = {"classical", "domain"}
+PROVIDER_BEHAVIORS = {"classical", "domain", "ipcidr"}
 PROVIDER_FORMATS = {"text", "yaml", "mrs"}
 ARGUMENT_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
 ARGUMENT_REFERENCE = re.compile(r"^\$\{args\.([A-Za-z][A-Za-z0-9_]*)\}$")
@@ -360,12 +360,14 @@ def check_order(rules: list[list[str]]) -> list[str]:
         return None
 
     apns_provider = first_index("RULE-SET", "rp-APNs")
+    telegram_ip = first_index("RULE-SET", "rp-TelegramIP")
     cn_direct = first_index("GEOIP", "CN")
     steam_cdn = first_index("RULE-SET", "rp-SteamCDN")
     steam = first_index("GEOSITE", "steam")
 
     for label, before, after in (
         ("APNs rule provider before GEOIP,CN", apns_provider, cn_direct),
+        ("Telegram IP rule provider before GEOIP,CN", telegram_ip, cn_direct),
         ("Steam CDN rule before GEOSITE,steam", steam_cdn, steam),
     ):
         if before is None:
