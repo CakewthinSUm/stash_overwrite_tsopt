@@ -1,7 +1,7 @@
 # ============================================================
 #  Stash 分流覆写 (.stoverride) · Tailscale 优化版
 #  基础配置：机场 Clash 订阅（提供节点池）
-#  36 个策略组；应用分流使用 GEOSITE（v2fly domain-list-community），仅 Apple.list、APNs 与 Steam CDN 为远程规则集
+#  36 个策略组；应用分流使用 GEOSITE（v2fly domain-list-community），仅 Apple.list、APNs、Telegram IP 与 Steam CDN 为远程规则集
 #  DNS：默认国内阿里/DNSPod 加密 DoH+DoT 直连，geosite:geolocation-!cn 走 Google DoH+DoT（8.8.8.8/8.8.4.4）经代理出口，未分类域名由 fallback + geoip: CN 兜底，fake-ip，不使用明文引导 DNS
 #  STUN：覆写参数「STUN 直连开关」可随时切换（开=category-stun 域名直连，关=仅主机联机域名直连，其余按原分流）
 #  Stash 5.1 beta+（smart 组为 5.1 新增，5.0 及以下会加载失败）
@@ -202,6 +202,12 @@ rule-providers: #!replace
     behavior: classical
     format: yaml
     url: https://raw.githubusercontent.com/dler-io/Rules/main/Clash/Provider/Apple%20Push.yaml
+    interval: 86400
+  # Telegram IP 段补充（GEOSITE 仅覆盖域名，客户端直连 DC IP），上游同步官方 CIDR（MRS 二进制格式）
+  rp-TelegramIP:
+    behavior: ipcidr
+    format: mrs
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geoip/telegram.mrs
     interval: 86400
   # Steam 下载 CDN 直连（上游持续维护），须优先于 steam 规则
   rp-SteamCDN:
@@ -496,6 +502,8 @@ rules: #!replace
   # 4. 应用分流规则集（精选）
   # 应用分流使用 GEOSITE（v2fly domain-list-community）
   - GEOSITE,telegram,即时通讯
+  # Telegram 客户端直连 DC IP，需配合 ipcidr 规则集（加 no-resolve 避免触发普通域名提前解析）
+  - RULE-SET,rp-TelegramIP,即时通讯,no-resolve
   - GEOSITE,twitter,社交媒体
   - GEOSITE,facebook,社交媒体
   - GEOSITE,instagram,社交媒体
